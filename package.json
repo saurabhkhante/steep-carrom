@@ -1,0 +1,9 @@
+{
+  "name": "steep-carrom",
+  "version": "1.0.0",
+  "description": "Carrom you play with your head: AirPods head tracking steers a steep, spinning carrom board.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "bridge": "sh bridge/build.sh && open bridge/HeadBridge.app" },
+  "license": "MIT",
+  "dependencies": { "ws": "8.23.1" }
+}

@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steep Carrom</title>
+<style>
+  :root { --panel: rgba(20,12,6,.72); --accent: #ffcc00; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background: radial-gradient(ellipse at 50% 30%, #3a2414, #120a05 75%); color:#fff7e8;
+    font-family: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif; user-select:none; -webkit-user-select:none; }
+  #stage { position:fixed; inset:0; display:grid; place-items:center; perspective: 1100px; }
+  #tiltWrap { transform-style: preserve-3d; transition: transform .08s linear; transform-origin: 50% 50%; }
+  canvas { display:block; border-radius: 22px; box-shadow: 0 40px 80px rgba(0,0,0,.6); transition: box-shadow .08s linear; }
+  #hud { position:fixed; top:14px; left:14px; right:14px; display:flex; gap:10px; justify-content:space-between; pointer-events:none; z-index:5; }
+  .group { display:flex; gap:10px; }
+  .pill { background:var(--panel); border-radius:16px; padding:8px 14px; font-weight:800; font-size:18px; box-shadow:0 4px 18px rgba(0,0,0,.35); backdrop-filter: blur(6px); }
+  .tally { display:flex; gap:12px; align-items:center; font-size:20px; }
+  .tally span { display:inline-flex; align-items:center; gap:5px; transition: transform .15s; }
+  .tally i { font-style:normal; font-size:16px; }
+  .tally span.pop { transform: scale(1.35); color: var(--accent); }
+  .pill small { font-size:11px; opacity:.65; font-weight:700; letter-spacing:.08em; text-transform:uppercase; display:block; }
+  #score { font-size:26px; color:var(--accent); }
+  #rules { position:fixed; left:14px; top:50%; transform:translateY(-50%); width:min(220px, calc((100vw - var(--board,600px)) / 2 - 28px)); z-index:4;
+    background:var(--panel); border-radius:18px; padding:16px 16px 10px; font-size:17px; line-height:1.4; box-shadow:0 4px 18px rgba(0,0,0,.35); backdrop-filter:blur(6px); }
+  #rules h3 { margin:0 0 10px; font-size:14px; letter-spacing:.1em; text-transform:uppercase; color:var(--accent); display:flex; justify-content:space-between; }
+  #rules h3 span { opacity:.6; font-weight:700; letter-spacing:0; text-transform:none; }
+  #rules .step { border-radius:12px; padding:9px 12px; margin-bottom:8px; opacity:.4; transition:opacity .2s, background .2s; }
+  #rules .step b { display:block; font-size:13px; letter-spacing:.06em; text-transform:uppercase; margin-bottom:2px; }
+  #rules .step.on { opacity:1; background:rgba(255,204,0,.14); outline:2px solid rgba(255,204,0,.45); }
+  #rules .pts { opacity:.85; font-size:12px; border-top:1px solid rgba(255,255,255,.12); padding-top:7px; margin-top:4px; }
+  #rules kbd { font-size:10px; }
+  #rules.hidden, #rules.narrow { display:none; }
+  #recenterBtn { position:fixed; right:14px; bottom:10px; z-index:7; font-family:inherit; font-weight:900; font-size:14px; padding:8px 14px; border-radius:999px; border:2px solid rgba(255,204,0,.5); background:var(--panel); color:#fff7e8; cursor:pointer; }
+  #recenterBtn:hover { background:rgba(60,36,18,.9); }
+  #recenterBtn:active { transform:scale(.96); }
+  #musicBtn { position:fixed; right:14px; bottom:102px; z-index:7; font-family:inherit; font-weight:900; font-size:14px; padding:8px 14px; border-radius:999px; border:2px solid rgba(255,204,0,.5); background:var(--panel); color:#fff7e8; cursor:pointer; }
+  #soundBtn { position:fixed; right:14px; bottom:56px; z-index:7; font-family:inherit; font-weight:900; font-size:14px; padding:8px 14px; border-radius:999px; border:2px solid rgba(255,204,0,.5); background:var(--panel); color:#fff7e8; cursor:pointer; }
+  #soundBtn:hover { background:rgba(60,36,18,.9); }
+  #headLabel { position:fixed; left:14px; bottom:12px; font-size:12px; font-weight:800; opacity:.75; pointer-events:none; }
+  #spiritLevel { position:fixed; bottom:50px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:10px; background:var(--panel); padding:6px 14px 6px 6px; border-radius:999px; pointer-events:none; transition:opacity .2s; font-weight:900; font-size:13px; }
+  #spiritLevel .vial { width:54px; height:54px; border-radius:50%; position:relative; background:radial-gradient(circle at 50% 45%, #d9f7a8, #7cc04a 70%, #4e8a2a); box-shadow: inset 0 2px 6px rgba(0,0,0,.45); }
+  #spiritLevel .vial::before, #spiritLevel .vial::after { content:''; position:absolute; background:rgba(0,0,0,.35); }
+  #spiritLevel .vial::before { left:50%; top:6px; bottom:6px; width:1px; } #spiritLevel .vial::after { top:50%; left:6px; right:6px; height:1px; }
+  #spiritLevel .ring { position:absolute; left:50%; top:50%; width:16px; height:16px; margin:-8px; border:1.5px solid rgba(0,0,0,.45); border-radius:50%; }
+  #spiritLevel .bubble { position:absolute; left:50%; top:50%; width:14px; height:14px; margin:-7px; border-radius:50%; background:radial-gradient(circle at 35% 35%, #fff, #f2ffe0 60%, #cfe9b0); box-shadow:0 1px 3px rgba(0,0,0,.4); }
+  #spiritLevel .arrow { font-size:22px; display:inline-block; transition: transform .08s linear; }
+  #nodMeter { position:fixed; bottom:54px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:8px; font-size:12px; font-weight:900; background:var(--panel); padding:5px 12px; border-radius:999px; pointer-events:none; transition:opacity .2s; }
+  #nodMeter .track { width:110px; height:8px; border-radius:4px; background:rgba(255,255,255,.15); position:relative; overflow:hidden; }
+  #nodMeter .fill { position:absolute; left:0; top:0; bottom:0; width:0; background:#ffcc00; border-radius:4px; }
+  #nodMeter .mark { position:absolute; left:calc(100% / 1.25); top:-2px; bottom:-2px; width:2px; background:#fff; opacity:.8; }
+  #nodMeter.hit { background:rgba(61,220,132,.85); color:#111; }
+  #phase { position:fixed; bottom:12px; left:50%; transform:translateX(-50%); font-size:14px; font-weight:800; background:var(--panel); padding:8px 16px; border-radius:999px; pointer-events:none; white-space:nowrap; }
+  #toast { position:fixed; top:84px; left:50%; transform:translateX(-50%); background:var(--panel); padding:10px 22px; border-radius:999px; font-weight:900; font-size:22px; opacity:0; transition:opacity .25s; pointer-events:none; white-space:nowrap; border:2px solid rgba(255,204,0,.5); z-index:6; }
+  .overlay { position:fixed; inset:0; display:grid; place-items:center; background:rgba(10,5,2,.72); z-index:10; }
+  .overlay.hidden { display:none; }
+  #onboard { z-index:11; }
+  #onboard .card { max-width:600px; text-align:left; }
+  #onboard h2 { margin:0 0 4px; font-size:30px; font-weight:900; }
+  #onboard .sub { opacity:.8; margin:0 0 14px; font-weight:700; }
+  #onboard ol { margin:0 0 12px; padding-left:22px; line-height:1.5; }
+  #onboard li { margin-bottom:9px; }
+  #onboard .need { font-size:13px; opacity:.85; background:rgba(255,255,255,.06); border-radius:12px; padding:8px 12px; margin-bottom:12px; }
+  .cmd { display:flex; align-items:center; gap:8px; background:#120a05; border:1px solid rgba(255,204,0,.25); border-radius:10px; padding:6px 6px 6px 12px; margin-top:5px; font:13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .cmd code { flex:1; white-space:pre-wrap; word-break:break-all; color:#ffe7a8; }
+  .cmd button { font:800 12px ui-rounded, system-ui, sans-serif; border:0; border-radius:8px; padding:5px 10px; cursor:pointer; background:#ffcc00; color:#111; }
+  #obStatus { display:flex; align-items:center; gap:10px; font-weight:900; padding:10px 14px; border-radius:14px; background:rgba(255,255,255,.07); margin:6px 0 14px; }
+  #obStatus .dot { width:12px; height:12px; border-radius:50%; background:#ff9a3c; box-shadow:0 0 0 0 rgba(255,154,60,.6); animation: ping 1.4s infinite; }
+  #obStatus.ok { background:rgba(61,220,132,.18); } #obStatus.ok .dot { background:#3ddc84; animation:none; }
+  @keyframes ping { 70% { box-shadow:0 0 0 10px rgba(255,154,60,0); } 100% { box-shadow:0 0 0 0 rgba(255,154,60,0); } }
+  .obRow { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  button.ghost { font-family:inherit; font-size:15px; font-weight:900; padding:11px 20px; border-radius:999px; cursor:pointer; color:#fff7e8; background:transparent; border:2px solid rgba(255,255,255,.3); }
+  a.gh { color:#ffcc00; font-weight:800; text-decoration:none; }
+  a.gh:hover { text-decoration:underline; }
+  #ghLink { position:fixed; left:14px; bottom:34px; font-size:12px; font-weight:800; opacity:.8; z-index:7; }
+  #airpodsBtn { margin-top:12px; font-family:inherit; font-size:14px; font-weight:900; padding:9px 16px; border-radius:999px; cursor:pointer; color:#fff7e8; background:rgba(255,255,255,.08); border:2px solid rgba(255,204,0,.4); }
+  .card { background:rgba(40,24,12,.92); border:2px solid rgba(255,204,0,.25); border-radius:28px; padding:28px 34px; max-width:640px; text-align:center; box-shadow:0 30px 80px rgba(0,0,0,.6); }
+  h1 { margin:0; font-size:clamp(40px,7vw,70px); line-height:.95; font-weight:900; letter-spacing:-.02em;
+    background: linear-gradient(180deg,#ffe27a,#ff9a3c); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .tag { opacity:.8; margin:8px 0 18px; font-weight:700; }
+  .how { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:16px; }
+  .how div { background:rgba(255,255,255,.06); border-radius:16px; padding:10px 6px; font-size:12.5px; font-weight:700; line-height:1.45; }
+  .how .ic { font-size:28px; display:block; margin-bottom:4px; }
+  kbd { display:inline-block; background:#fff; color:#111; border-radius:6px; padding:1px 6px; font-family:inherit; font-weight:900; font-size:11px; margin:2px 1px; box-shadow:0 2px 0 #999; }
+  .rules { font-size:13px; opacity:.85; margin-bottom:16px; line-height:1.7; }
+  button.big { font-family:inherit; font-size:22px; font-weight:900; padding:14px 34px; border-radius:999px; border:none; cursor:pointer; color:#111;
+    background:linear-gradient(180deg,#ffe27a,#ffb02e); box-shadow:0 6px 0 #b86f00; }
+  button.big:active { transform:translateY(3px); box-shadow:0 3px 0 #b86f00; }
+  .bigscore { font-size:64px; font-weight:900; color:var(--accent); margin:4px 0; }
+  @media (max-width:640px){ .how{grid-template-columns:repeat(2,1fr);} }
+</style>
+</head>
+<body>
+<div id="stage"><div id="tiltWrap"><canvas id="c"></canvas></div></div>
+
+<div id="hud">
+  <div class="group">
+    <div class="pill"><small>Score</small><span id="score">0</span></div>
+    <div class="pill"><small>Strikes</small><span id="shots">12</span></div>
+    <div class="pill"><small>Level</small><span id="level">1</span></div>
+    <div class="pill"><small>Pocketed</small><div class="tally"><span id="tWhite"><i>⚪</i>0</span><span id="tBlack"><i>⚫</i>0</span><span id="tQueen"><i>🔴</i>0</span></div></div>
+  </div>
+  <div class="group">
+    <div class="pill"><small>Spin</small><span id="spin">none</span></div>
+    <div class="pill"><small>Slope</small><span id="slope">0°</span></div>
+  </div>
+</div>
+<div id="toast"></div>
+<div id="rules">
+  <h3>How to play</h3>
+  <div class="step" id="rulePlace"><b>1 · Place</b>Turn head · nod</div>
+  <div class="step" id="ruleAim"><b>2 · Aim</b>Turn head · nod</div>
+  <div class="step" id="ruleCurve"><b>3 · Curve</b>Tilt head · nod</div>
+  <div class="step" id="ruleShoot"><b>4 · Power</b>Nod to strike</div>
+  <div class="step" id="ruleRoll"><b>5 · Steer</b>Lean head</div>
+</div>
+<div id="spiritLevel"><div class="vial"><div class="ring"></div><div class="bubble" id="bubble"></div></div><span class="arrow" id="lvlArrow">⬇</span><span id="lvlTxt">level</span></div>
+<div id="nodMeter"><span>🙇 NOD</span><div class="track"><div class="fill" id="nodFill"></div><div class="mark"></div></div></div>
+<div id="phase"></div>
+<div id="headLabel">🎧 connecting…</div>
+<button id="musicBtn" title="Background music (M)">🎵 Music: on</button>
+<button id="soundBtn" title="Send game sound to the Mac speakers (AirPods keep tracking your head)">🎧 Sound: AirPods</button>
+<button id="recenterBtn" title="Look straight at the screen, then click (or press C)">🎯 Reset head angle <kbd>C</kbd></button>
+
+<div class="overlay hidden" id="onboard">
+  <div class="card">
+    <h2>🎧 Play with your AirPods</h2>
+    <p class="sub">Browsers can’t read AirPods motion, so a tiny Mac helper passes your head movement to this page. One-time setup, about 2 minutes.</p>
+    <div class="need">You need: a <b>Mac (macOS 14+)</b> · <b>AirPods Pro, Max, or 3rd gen+</b> · <b>Chrome</b> · Node.js · Xcode tools (<code>xcode-select --install</code>)</div>
+    <ol>
+      <li>Get the code
+        <div class="cmd"><code>git clone https://github.com/saurabhkhante/steep-carrom &amp;&amp; cd steep-carrom &amp;&amp; npm install</code><button data-copy>Copy</button></div></li>
+      <li>Build and open the AirPods helper. Click <b>Allow</b> when macOS asks for Motion &amp; Fitness.
+        <div class="cmd"><code>npm run bridge</code><button data-copy>Copy</button></div></li>
+      <li>Start the relay and leave it running
+        <div class="cmd"><code>npm start</code><button data-copy>Copy</button></div></li>
+      <li>Put in your AirPods and come back here. If Chrome asks to <b>access your local network</b>, click <b>Allow</b>.</li>
+    </ol>
+    <div id="obStatus"><span class="dot"></span><span id="obStatusTxt">Waiting for your AirPods…</span></div>
+    <div class="obRow">
+      <button class="big" id="obPlay" disabled style="opacity:.5">Play with AirPods 🎯</button>
+      <button class="ghost" id="obSkip">Play with keyboard instead</button>
+      <a class="gh" href="https://github.com/saurabhkhante/steep-carrom" target="_blank" rel="noopener">View code on GitHub ↗</a>
+    </div>
+  </div>
+</div>
+<a id="ghLink" class="gh" href="https://github.com/saurabhkhante/steep-carrom" target="_blank" rel="noopener">⭐ Code on GitHub</a>
+<div class="overlay" id="title">
+  <div class="card">
+    <h1>STEEP CARROM</h1>
+    <div class="tag">The centre spins. The striker curves. You tilt the board with your head.</div>
+    <div class="how">
+      <div><span class="ic">↔️</span>Turn head to <b>place</b><br>the striker, nod 🔒<br>then turn to <b>aim</b>, nod 🔒</div>
+      <div><span class="ic">🙇</span><b>Nod</b> to lock aim,<br><b>nod again</b> on the<br>power you want<br><kbd>Space</kbd></div>
+      <div><span class="ic">🏔️</span><b>Lean</b> after the shot<br>to tilt the board<br><kbd>WASD</kbd></div>
+      <div><span class="ic">🌀</span>Optional: spin <kbd>Q</kbd><kbd>E</kbd><br>slide striker <kbd>←</kbd><kbd>→</kbd></div>
+    </div>
+    <div class="rules">
+      After the shot, <b>lean your head to tilt the board</b>: coins slide downhill toward the pockets.<br>
+      ⚪ 20 · ⚫ 10 · 🔴 Queen 50 · pocket a coin and you keep the strike · pocket the striker: −10<br>
+      <kbd>C</kbd> recenter · <kbd>M</kbd> music · <kbd>I</kbd> flip sideways tilt · <kbd>P</kbd> pause
+    </div>
+    <button class="big" id="startBtn">Break! 🎯</button>
+    <div style="margin-top:10px;font-size:12px;opacity:.7">or nod to start</div>
+    <button id="airpodsBtn">🎧 Set up AirPods head control</button>
+  </div>
+</div>
+<div class="overlay hidden" id="over">
+  <div class="card">
+    <h1 style="font-size:54px" id="overTitle">GAME OVER</h1>
+    <div class="bigscore" id="finalScore">0</div>
+    <div class="tally" id="overTally" style="justify-content:center;margin:2px 0 10px;font-size:24px;font-weight:900"></div>
+    <div class="tag" id="overLine"></div>
+    <button class="big" id="againBtn">Play again</button>
+  </div>
+</div>
+
+<script>
+// ================= constants (board units: playing surface spans -1..1) =================
+const COIN_R = 0.045, STRIKER_R = 0.062, POCKET_R = 0.11, POCKET_AT = 0.925;
+const TT_R = 0.34;                        // spinning centre turntable radius
+const BASE_Y = 0.74, BASE_X = 0.62;       // striker baseline
+const FRICTION = 1.15;                    // kinetic decel, units/s^2
+const G_MAX = 0.6, MU_S = 0.9;            // max slope stays BELOW friction (1.15) so moving coins always slow down; MU_S > G_MAX*sqrt(2) (0.85) so even a full diagonal lean never budges resting or turntable coins
+const CURVE_K = 1.5;                      // striker spin curve strength
+const TURN_TIMEOUT = 9;
+const VIS_TILT = 25;                       // how far the board visibly tips on screen (degrees)
+
+const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+const tiltWrap = document.getElementById('tiltWrap');
+let S = 600, K = 270, DPR = 1;
+function resize() {
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  S = Math.floor(Math.min(innerWidth, innerHeight - 40) * 0.86);
+  K = S * 0.43;
+  canvas.width = S * DPR; canvas.height = S * DPR;
+  document.documentElement.style.setProperty('--board', S + 'px');
+  canvas.style.width = S + 'px'; canvas.style.height = S + 'px';
+  document.getElementById('stage').style.perspective = Math.round(S * 1.3) + 'px';   // scale with board so big screens don't clip when tilted
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+addEventListener('resize', resize); resize();
+const px = v => S / 2 + v * K;
+
+// ================= audio =================
+let actx;
+let sinkId = '';   // '' = system default output (the AirPods)
+function ac() {
+  if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); if (sinkId && actx.setSinkId) actx.setSinkId(sinkId).catch(() => {}); }
+  return actx;
+}
+async function toggleSpeaker() {
+  const btn = document.getElementById('soundBtn');
+  if (sinkId) { sinkId = ''; if (actx && actx.setSinkId) await actx.setSinkId(''); btn.textContent = '🎧 Sound: AirPods'; toast('Sound → AirPods'); return; }
+  if (!(window.AudioContext && AudioContext.prototype.setSinkId)) { toast('This browser can’t pick a speaker (use Chrome)'); return; }
+  try {
+    // Chrome only reveals device names after a mic permission grant; we close the mic straight away.
+    let outs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput');
+    if (!outs.some(d => d.label)) {
+      const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach(t => t.stop());
+      outs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput');
+    }
+    const spk = outs.find(d => /macbook|built-in|internal|speaker/i.test(d.label) && !/airpods|headphone|bluetooth/i.test(d.label))
+             || outs.find(d => d.deviceId !== 'default' && d.deviceId !== 'communications' && !/airpods|headphone/i.test(d.label));
+    if (!spk) { toast('No speaker found'); return; }
+    sinkId = spk.deviceId; await ac().setSinkId(sinkId);
+    btn.textContent = '🔊 Sound: Speakers'; toast('Sound → ' + spk.label.replace(/\s*\(.*\)$/, '')); tone(660, 0.15, 0.2);
+  } catch (e) { toast('Couldn’t switch: ' + (e.message || e.name)); }
+}
+function tone(freq, dur, vol, type = 'triangle', slide = 0) {
+  try {
+    const a = ac(), o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.value = freq;
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * slide), a.currentTime + dur);
+    g.gain.setValueAtTime(vol, a.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + dur);
+    o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + dur);
+  } catch (e) {}
+}
+let clickBudget = 0;
+const sfx = {
+  clack: s => { if (clickBudget <= 0) return; clickBudget--; tone(1400 + Math.random() * 500, 0.05, Math.min(0.35, 0.05 + s * 0.12), 'square'); },
+  wall: s => { if (clickBudget <= 0) return; clickBudget--; tone(220, 0.07, Math.min(0.25, 0.04 + s * 0.08), 'sine'); },
+  pocket: () => { tone(160, 0.25, 0.35, 'sine', 0.4); setTimeout(() => tone(660, 0.12, 0.15), 90); },
+  queen: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.18, 0.18), i * 80)),
+  foul: () => tone(180, 0.35, 0.25, 'sawtooth', 0.5),
+  strike: p => { tone(300 + p * 300, 0.08, 0.3, 'square', 0.5); [784, 988, 1175].forEach((f, i) => setTimeout(() => tone(f, 0.22, 0.12, 'triangle'), 40 + i * 55)); noiseHit(0.18, 0.25, 2500); },
+  // rising "ding ladder": each lock is one step up the scale
+  lockPlace: () => { noiseHit(0.05, 0.3, 900); tone(220, 0.12, 0.25, 'sine', 0.6); setTimeout(() => tone(523, 0.3, 0.18, 'triangle'), 60); },
+  lockAim: () => { noiseHit(0.05, 0.3, 1200); [659, 784].forEach((f, i) => setTimeout(() => tone(f, 0.35, 0.17, 'triangle'), i * 90)); },
+  levelUp: () => [523, 587, 659, 784, 880, 1046, 1175, 1318].forEach((f, i) => setTimeout(() => { tone(f, 0.25, 0.16, 'triangle'); if (i % 2 === 0) noiseHit(0.04, 0.15, 3000); }, i * 75)),
+};
+// short filtered noise burst (wood/tabla click)
+function noiseHit(dur, vol, freq, dest) {
+  try {
+    const a = ac(), n = Math.floor(a.sampleRate * dur), b = a.createBuffer(1, n, a.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+    const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+    src.buffer = b; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.2; g.gain.value = vol;
+    src.connect(f).connect(g).connect(dest || a.destination); src.start();
+  } catch (e) {}
+}
+
+// ---------- background music: generated loop in Raag Bhupali (Sa Re Ga Pa Dha) ----------
+// tanpura-style drone + soft tabla-ish keherwa beat + plucked melody. Quiet, and it follows the speaker button.
+const music = { on: true, playing: false, gain: null, timer: null, next: 0, step: 0, note: 2, drone: [] };
+const BPM = 92, STEP = 60 / BPM / 2;                 // 8th notes
+const SA = 261.63, SCALE = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2];   // C D E G A C' D' E'
+const TABLA = ['dha', '', 'ge', 'na', 'ti', 'na', 'ka', 'dhin'];               // keherwa-ish
+function startMusic() {
+  if (!music.on || music.playing) return;
+  const a = ac(); music.playing = true;
+  music.gain = a.createGain(); music.gain.gain.value = 0; music.gain.connect(a.destination);
+  music.gain.gain.linearRampToValueAtTime(0.55, a.currentTime + 2);
+  // drone: Sa (low) + Pa, slightly detuned saws through a soft lowpass with slow shimmer
+  const lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.connect(music.gain);
+  const lfo = a.createOscillator(), lfoG = a.createGain(); lfo.frequency.value = 0.15; lfoG.gain.value = 250; lfo.connect(lfoG).connect(lp.frequency); lfo.start();
+  music.drone = [lfo];
+  for (const [f, v] of [[SA / 2, 0.05], [SA / 2 * 1.003, 0.04], [SA * 3 / 4, 0.035], [SA, 0.02]]) {
+    const o = a.createOscillator(), g = a.createGain(); o.type = 'sawtooth'; o.frequency.value = f; g.gain.value = v;
+    o.connect(g).connect(lp); o.start(); music.drone.push(o);
+  }
+  music.next = a.currentTime + 0.1; music.step = 0;
+  music.timer = setInterval(scheduleMusic, 60);
+}
+function stopMusic() {
+  if (!music.playing) return;
+  const a = ac(), g = music.gain, d = music.drone; music.playing = false; clearInterval(music.timer);
+  g.gain.cancelScheduledValues(a.currentTime); g.gain.setValueAtTime(g.gain.value, a.currentTime); g.gain.linearRampToValueAtTime(0, a.currentTime + 0.6);
+  setTimeout(() => { d.forEach(o => { try { o.stop(); } catch (e) {} }); g.disconnect(); }, 700);
+}
+function mNote(t, f, dur, vol, type = 'triangle') {
+  const a = ac(), o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.setValueAtTime(f * 1.01, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.04);   // tiny meend into the note
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(music.gain); o.start(t); o.stop(t + dur + 0.05);
+}
+function mDrum(t, kind) {
+  const a = ac();
+  if (kind === 'dha' || kind === 'ge' || kind === 'dhin') {   // bayan: low pitch-bending boom
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(kind === 'ge' ? 120 : 150, t); o.frequency.exponentialRampToValueAtTime(62, t + 0.25);
+    g.gain.setValueAtTime(kind === 'ge' ? 0.18 : 0.28, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+    o.connect(g).connect(music.gain); o.start(t); o.stop(t + 0.4);
+  }
+  if (kind !== 'ge') {                                       // dayan: ringing "na"/"ti" tone + click
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = 'sine'; o.frequency.value = kind === 'ka' ? 0 : SA * 2;
+    g.gain.setValueAtTime(kind === 'ti' ? 0.05 : 0.09, t); g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === 'na' || kind === 'dhin' ? 0.25 : 0.08));
+    o.connect(g).connect(music.gain); o.start(t); o.stop(t + 0.3);
+  }
+}
+function scheduleMusic() {
+  const a = ac();
+  while (music.next < a.currentTime + 0.25) {
+    const t = music.next, st = music.step, beat = TABLA[st % 8];
+    if (beat) mDrum(t, beat);
+    // melody: wanders the raag, more active while coins are rolling
+    const busy = state === 'roll' ? 0.75 : 0.45;
+    if (st % 16 === 0 || Math.random() < busy * (st % 2 ? 0.5 : 1)) {
+      music.note = clamp(music.note + [-2, -1, -1, 1, 1, 2, 0][Math.floor(Math.random() * 7)], 0, SCALE.length - 1);
+      if (st % 16 === 0) music.note = [0, 2, 3, 5][Math.floor(Math.random() * 4)];
+      mNote(t, SA * SCALE[music.note], st % 4 === 0 ? 0.9 : 0.45, 0.07);
+      if (Math.random() < 0.15) mNote(t + STEP / 2, SA * SCALE[Math.min(SCALE.length - 1, music.note + 1)], 0.3, 0.04);   // grace note
+    }
+    music.next += STEP; music.step++;
+  }
+}
+function toggleMusic() {
+  music.on = !music.on;
+  if (music.on) startMusic(); else stopMusic();
+  document.getElementById('musicBtn').textContent = music.on ? '🎵 Music: on' : '🔇 Music: off';
+}
+
+// ================= head tracking (same relay as Koramangala Run) =================
+const head = { raw: { y: 0, p: 0, r: 0 }, zero: { y: 0, p: 0, r: 0 }, relY: 0, relP: 0, relR: 0, last: 0, src: null,
+  status: 'connecting…', calibrated: false };
+const wrapAng = a => Math.atan2(Math.sin(a), Math.cos(a));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let invR = false;
+function connectWS() {
+  let ws;
+  // Served by the local relay -> same host. Hosted elsewhere (e.g. Vercel) -> talk to the relay on this Mac.
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  const url = local ? (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host : 'ws://localhost:3000';
+  try { ws = new WebSocket(url); }
+  catch (e) { setTimeout(connectWS, 2000); return; }
+  ws.onopen = () => { head.relay = true; head.status = 'relay connected, waiting for AirPods'; };
+  ws.onclose = () => { head.status = local ? 'relay offline, retrying…' : 'no local relay: run HeadBridge + node server.js'; setTimeout(connectWS, 2000); };
+  ws.onerror = () => { try { ws.close(); } catch (e) {} };
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (typeof m.y === 'number') {
+      const now = performance.now(), s = m.s || 0;
+      // lock onto one sensor (s=0/1/2 can interleave); switch only if it goes quiet for 500ms.
+      // Each bud has its own yaw reference, so shift zero.y to keep relY continuous across a switch.
+      if (s !== head.src && now - head.last > 500) {
+        if (head.calibrated) head.zero.y += wrapAng(m.y - head.raw.y);
+        head.src = s;
+      }
+      if (s === head.src) {
+        head.raw.y = m.y; head.raw.p = m.p || 0; head.raw.r = m.r || 0; head.last = now;
+        if (!head.calibrated) { recenter(); head.calibrated = true; }
+      }
+    }
+    if (typeof m.status === 'string') head.status = m.status;
+  };
+}
+connectWS();
+const headFresh = () => performance.now() - head.last < 1000;
+function recenter() {
+  head.zero = { ...head.raw };
+  tilt.x = tilt.y = 0; if (typeof turn !== 'undefined') { turn.baseP = 0; turn.baseR = 0; }
+  toast(headFresh() ? 'Head angle reset 🎯 (straight ahead = centre)' : 'Reset · no AirPods signal yet');
+}
+function updateHead(dt) {
+  head.relY = wrapAng(head.raw.y - head.zero.y);                  // + = turned left
+  head.relP = wrapAng(head.raw.p - head.zero.p);                  // + = looking up
+  head.relR = wrapAng(head.raw.r - head.zero.r) * (invR ? -1 : 1);
+  detectNod(dt);
+}
+// NOD = a QUICK dip of the head relative to where it has been resting (not a fixed angle),
+// so slow posture changes never trigger it and the bounce back up is ignored.
+const NOD_DEPTH = 0.12;      // ~7° dip below the resting pitch
+const NOD_QUICK = 600;       // the dip must happen within 0.6 s of leaving rest
+const NOD_COOL = 0.6;        // seconds before another nod can count
+head.nod = { base: null, armed: true, cool: 0, restT: 0, downT: 0, d: 0, flash: 0, event: false, lockAt: 0 };
+function detectNod(dt) {
+  const n = head.nod, now = performance.now();
+  n.flash = Math.max(0, n.flash - dt);
+  if (!headFresh()) { n.base = null; n.d = 0; return; }
+  const p = head.relP;
+  if (n.base === null) { n.base = p; n.restT = now; }
+  const follow = k => { n.base += (p - n.base) * Math.min(1, dt / k); };
+  n.d = n.base - p;                                     // + = head dipped down
+  if (n.armed) {
+    if (n.d < 0.04) { follow(0.8); n.restT = now; }      // at rest: baseline tracks posture
+    else if (n.d >= NOD_DEPTH && now - n.restT < NOD_QUICK) {
+      n.armed = false; n.cool = NOD_COOL; n.downT = now; n.flash = 0.35; n.event = true;
+      n.lockAt = n.restT - 60;                           // the moment just before the nod started
+    } else if (now - n.restT >= NOD_QUICK) follow(0.5);   // slow look-down = posture change, not a nod
+  } else {
+    n.cool -= dt;
+    if (n.cool <= 0 && n.d < 0.05) { n.armed = true; n.restT = now; }
+    if (now - n.downT > 1500) { n.base = p; n.armed = true; n.restT = now; }   // stayed down: that's the new rest
+  }
+}
+function consumeNod() {
+  if (!head.nod.event) return;
+  head.nod.event = false;
+  if (paused) return;
+  if (state === 'title' || state === 'over') { startGame(); return; }
+  if (state === 'aim') advance();                       // nods during the roll do nothing (lean steers)
+}
+
+// ================= keyboard / mouse fallback =================
+const keys = {};
+let mouseAim = null;
+addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (!e.repeat) advance(); }   // held key must not lock + fire
+  if (e.code === 'KeyQ') changeSpin(-1);
+  if (e.code === 'KeyE') changeSpin(+1);
+  if (e.code === 'KeyC') recenter();
+  if (e.code === 'KeyI') { invR = !invR; toast(invR ? 'Sideways tilt flipped' : 'Sideways tilt normal'); }
+  if (e.code === 'KeyP') togglePause();
+  if (e.code === 'KeyM') toggleMusic();
+  if (e.code === 'KeyH') document.getElementById('rules').classList.toggle('hidden');
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+canvas.addEventListener('mousemove', e => {
+  const r = canvas.getBoundingClientRect();
+  mouseAim = { x: (e.clientX - r.left - S / 2) / K, y: (e.clientY - r.top - S / 2) / K, t: performance.now() };
+});
+canvas.addEventListener('mousedown', () => advance());
+
+// ================= game state =================
+let state = 'title', paused = false;
+let pieces = [], striker = null, parts = [], floats = [];
+let score = 0, shots = 12, level = 1, ttAngle = 0, ttOmega = 0.4;
+let aim = { x: 0, ang: 0, power: 0, powerT: 0 }, spin = 0, kbX = 0, kbXActive = false, overrideR = 0;
+let turn = { t: 0, settleT: 0, pocketed: 0, foul: false };
+let tilt = { x: 0, y: 0 };
+
+const SPIN_NAMES = { '-2': '⟲⟲ hard left', '-1': '⟲ left', '0': 'none', '1': 'right ⟳', '2': 'hard right ⟳⟳' };
+function spinLabel() { const a = Math.abs(spin); return a < 0.15 ? 'none' : (spin < 0 ? '⟲ left ' : 'right ⟳ ') + Math.round(a * 50) + '%'; }
+function setSpin(v) { spin = clamp(v, -2, 2); document.getElementById('spin').textContent = spinLabel(); }
+function changeSpin(d) { if (state === 'aim' && aimStep === 2) { setSpin(Math.round(spin) + d); tone(500 + spin * 120, 0.06, 0.12); } }
+
+function rack() {
+  pieces = [];
+  const d = COIN_R * 2 + 0.004;
+  const add = (x, y, kind) => pieces.push({ x, y, vx: 0, vy: 0, r: COIN_R, m: 1, kind, rot: Math.random() * 6.28, w: 0, alive: true });
+  add(0, 0, 'queen');
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; add(Math.cos(a) * d, Math.sin(a) * d, i % 2 ? 'black' : 'white'); }
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; add(Math.cos(a) * 2 * d, Math.sin(a) * 2 * d, i % 2 ? 'white' : 'black'); }
+  for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; add(Math.cos(a) * d * Math.sqrt(3), Math.sin(a) * d * Math.sqrt(3), i % 2 ? 'black' : 'white'); }
+}
+
+// colour tally: coins pocketed this game
+const tally = { white: 0, black: 0, queen: 0 };
+const TALLY_EL = { white: 'tWhite', black: 'tBlack', queen: 'tQueen' }, TALLY_IC = { white: '⚪', black: '⚫', queen: '🔴' };
+function drawTally(k) { document.getElementById(TALLY_EL[k]).innerHTML = `<i>${TALLY_IC[k]}</i>${tally[k]}`; }
+function resetTally() { for (const k in tally) { tally[k] = 0; drawTally(k); } }
+function bumpTally(k) {
+  if (!(k in tally)) return;
+  tally[k]++; drawTally(k);
+  const el = document.getElementById(TALLY_EL[k]); el.classList.add('pop'); setTimeout(() => el.classList.remove('pop'), 300);
+}
+function startGame() {
+  startMusic();
+  score = 0; shots = 12; level = 1; setSpin(0); resetTally();
+  ttOmega = 0.25; rack(); parts = []; floats = [];
+  state = 'aim'; striker = null; aim.powerT = 0; aimStep = 0; aim.f = null; setSpin(0);
+  document.getElementById('title').classList.add('hidden');
+  document.getElementById('over').classList.add('hidden');
+  if (headFresh()) recenter();
+  toast('Turn to place · nod · turn to aim · nod · nod to strike');
+  ac();
+}
+function nextLevel() {
+  level++; shots += 8; ttOmega = (0.25 + 0.15 * (level - 1)) * (level % 2 ? 1 : -1);
+  rack(); toast(`Level ${level}! Centre spins faster 🌀`); sfx.levelUp();
+}
+function endGame(cleared) {
+  state = 'over'; tilt.x = tilt.y = 0;
+  document.getElementById('finalScore').textContent = score;
+  document.getElementById('overTally').innerHTML = `<span>⚪ ${tally.white}</span><span>⚫ ${tally.black}</span><span>🔴 ${tally.queen}</span>`;
+  document.getElementById('overTitle').textContent = 'OUT OF STRIKES';
+  document.getElementById('overLine').textContent = ['The queen is still spinning 👑', 'Board was a bit too steep 🏔️', 'Next time, lean into it 🙇', 'Your neck deserves a break 💆'][Math.floor(Math.random() * 4)];
+  document.getElementById('over').classList.remove('hidden');
+}
+function togglePause() {
+  if (state !== 'aim' && state !== 'roll') return;
+  paused = !paused; toast(paused ? 'Paused' : 'Go!');
+}
+
+// ================= aiming =================
+function strikerBlocked(x) {
+  return pieces.some(p => p.alive && Math.hypot(p.x - x, p.y - BASE_Y) < p.r + STRIKER_R);
+}
+// Forward-only, one thing at a time:
+//   aimStep 1 AIM   : head turn aims            -> NOD locks aim (head turn ignored from here)
+//   aimStep 2 POWER : bar pulses                 -> NOD strikes
+//   then STEER      : lean tilts the board
+// There is no going back.
+let aimStep = 0, aimHist = [];
+function advance() {
+  if (paused || state !== 'aim') return;
+  // value from just before the nod started (nodding twists the head a little)
+  const before = head.nod.lockAt ? aimHist.filter(e => e.t <= head.nod.lockAt).pop() : null;
+  head.nod.lockAt = 0;
+  if (aimStep === 0) {
+    if (before) aim.x = before.x;
+    if (strikerBlocked(aim.x)) { toast('Striker blocked: turn to slide it somewhere free'); sfx.foul(); return; }
+    aimStep = 1; aim.f = null; aim.ang = 0;
+    aim.yaw0 = before ? before.y : head.relY;     // aiming starts straight ahead from wherever your head is now
+    sfx.lockPlace(); toast('🔒 Striker placed · now turn to aim');
+  } else if (aimStep === 1) {
+    if (before) aim.ang = before.ang;
+    aimStep = 2; aim.roll0 = before ? before.r : head.relR;   // curve starts at zero from your current head tilt
+    sfx.lockAim(); toast('🔒 Aim locked · tilt head sideways to curve');
+  } else if (aimStep === 2) {
+    if (before) setSpin(before.spin);
+    aimStep = 3; aim.powerT = 0; sfx.lockAim(); toast('🔒 Curve locked · nod on the power you want');
+  } else fire();
+}
+function updateAim(dt) {
+  if (aimStep === 2) {   // CURVE: tilt head sideways (ear to shoulder) bends the shot; aim and place are locked
+    if (headFresh()) {
+      const r = head.relR - (aim.roll0 || 0), dz = 0.04;
+      const target = clamp((Math.abs(r) < dz ? 0 : r - Math.sign(r) * dz) / 0.26 * 2, -2, 2);   // ~17° tilt = full curve
+      setSpin(spin + (target - spin) * (1 - Math.exp(-dt / 0.08)));
+    }
+    aimHist.push({ t: performance.now(), x: aim.x, ang: aim.ang, y: head.relY, r: head.relR, spin }); if (aimHist.length > 90) aimHist.shift();
+    return;
+  }
+  if (aimStep === 3) {   // aim + curve locked: only the power bar moves
+    aim.powerT += dt;
+    aim.power = 0.5 - 0.5 * Math.cos(aim.powerT * Math.PI / 1.6);
+    return;
+  }
+  if (aimStep === 0) {   // PLACE: head turn slides the striker along the baseline
+    if (keys.ArrowLeft) { aim.kbX = true; aim.x -= 1.0 * dt; }   // ←/→ only: A/D are steer keys
+    if (keys.ArrowRight) { aim.kbX = true; aim.x += 1.0 * dt; }
+    if (headFresh() && !aim.kbX) {
+      const y = head.relY, dz = 0.03;
+      const tx = clamp(-(Math.abs(y) < dz ? 0 : y - Math.sign(y) * dz) * 1.6, -BASE_X, BASE_X);   // ~22° turn = edge of the line
+      aim.x += (tx - aim.x) * (1 - Math.exp(-dt / 0.09));
+    }
+    aim.x = clamp(aim.x, -BASE_X, BASE_X);
+    aim.ang += (0 - aim.ang) * Math.min(1, dt * 10);   // aim line points straight while placing
+    aimHist.push({ t: performance.now(), x: aim.x, ang: aim.ang, y: head.relY, r: head.relR, spin }); if (aimHist.length > 90) aimHist.shift();
+    return;
+  }
+  aim.kbX = false;
+  // aim: head turn, or mouse if it moved recently. Gentle smoothing + tiny dead zone so it doesn't shimmer.
+  let ang = aim.ang, fromHead = false;
+  if (mouseAim && (!headFresh() || performance.now() - mouseAim.t < 1500)) ang = Math.atan2(mouseAim.x - aim.x, -(mouseAim.y - BASE_Y));
+  else if (headFresh()) { const y = head.relY - (aim.yaw0 || 0), dz = 0.045; ang = -(Math.abs(y) < dz ? 0 : y - Math.sign(y) * dz) * 1.3; fromHead = true; }
+  ang = clamp(ang, -1.3, 1.3);
+  // Head aim: One-Euro filter stepped once per AirPods sample (using its arrival time, so 25 Hz bunching and
+  // frame rate don't change it), then a 0.012 rad backlash band so natural head sway can't flick the line back
+  // and forth. The old two-stage dt*6 filter lagged ~250 ms, which made players over-turn and then correct.
+  const f = aim.f || (aim.f = { x: ang, dx: 0, t: head.last, out: ang });
+  if (!fromHead) { f.x = f.out = ang; f.dx = 0; f.t = head.last; }
+  else if (head.last !== f.t) {
+    const te = clamp((head.last - f.t) / 1000, 0.01, 0.2), a = hz => 1 / (1 + 1 / (2 * Math.PI * hz * te));
+    f.t = head.last;
+    f.dx += ((ang - f.x) / te - f.dx) * a(1);
+    f.x += (ang - f.x) * a(1 + 8 * Math.abs(f.dx));   // ~1 Hz cutoff when still, opens up on deliberate turns
+    if (Math.abs(f.x - f.out) > 0.012) f.out = f.x - Math.sign(f.x - f.out) * 0.012;
+  }
+  aim.ang += (f.out - aim.ang) * (1 - Math.exp(-dt / 0.05));   // glide between samples, frame-rate independent
+  aimHist.push({ t: performance.now(), x: aim.x, ang: aim.ang, y: head.relY, r: head.relR, spin }); if (aimHist.length > 90) aimHist.shift();
+}
+function fire() {
+  if (paused) return;
+  if (strikerBlocked(aim.x)) { toast('Striker blocked: slide it over ↔️'); sfx.foul(); return; }
+  const v = 1.2 + aim.power * 4.3;
+  striker = { x: aim.x, y: BASE_Y, vx: Math.sin(aim.ang) * v, vy: -Math.cos(aim.ang) * v, r: STRIKER_R, m: 2.2,
+    kind: 'striker', rot: 0, w: spin * 14, curve: spin * 0.5, alive: true };
+  state = 'roll'; turn = { t: 0, settleT: 0, pocketed: 0, foul: false, baseP: head.relP, baseR: head.relR };
+  sfx.strike(aim.power);
+}
+
+// ================= physics =================
+function onTT(p) { return Math.hypot(p.x, p.y) < TT_R; }
+function step(dt) {
+  ttAngle += ttOmega * dt;
+  const all = striker && striker.alive ? [...pieces.filter(p => p.alive), striker] : pieces.filter(p => p.alive);
+  const g = state === 'roll' ? G_MAX : 0;   // slope only acts during the roll; tilt just eases back visually otherwise
+  const gx = tilt.x * g, gy = tilt.y * g, gMag = Math.hypot(gx, gy);
+
+  for (const p of all) {
+    const sp = Math.hypot(p.vx, p.vy);
+    if (onTT(p)) {
+      // turntable surface drags pieces with it
+      const sx = -ttOmega * p.y, sy = ttOmega * p.x;
+      const rvx = p.vx - sx, rvy = p.vy - sy, rs = Math.hypot(rvx, rvy);
+      if (rs < 0.06 && gMag < MU_S) {
+        // stuck to the spinning surface: rotate rigidly
+        const c = Math.cos(ttOmega * dt), s = Math.sin(ttOmega * dt);
+        const nx = p.x * c - p.y * s, ny = p.x * s + p.y * c; p.x = nx; p.y = ny;
+        p.vx = -ttOmega * p.y; p.vy = ttOmega * p.x; p.w += (ttOmega - p.w) * Math.min(1, dt * 6);
+        p.rot += p.w * dt; continue;
+      }
+      const dec = Math.min(rs, FRICTION * dt);
+      if (rs > 1e-6) { p.vx -= rvx / rs * dec; p.vy -= rvy / rs * dec; }
+    } else {
+      if (sp < 0.025 && gMag < MU_S) { p.vx = p.vy = 0; p.w *= Math.exp(-dt * 3); p.rot += p.w * dt; continue; }
+      const dec = Math.min(sp, FRICTION * dt);
+      if (sp > 1e-6) { p.vx -= p.vx / sp * dec; p.vy -= p.vy / sp * dec; }
+    }
+    // slope (head tilt) — only beats static friction past MU_S
+    if (gMag >= MU_S || sp > 0.05) { p.vx += gx * dt; p.vy += gy * dt; }
+    // striker spin curves its path
+    if (p.curve) {
+      const s2 = Math.hypot(p.vx, p.vy);
+      p.vx += -p.vy * p.curve * CURVE_K * dt * Math.min(1, s2);
+      p.vy += p.vx * p.curve * CURVE_K * dt * Math.min(1, s2);
+      p.curve *= Math.exp(-dt * 0.5);
+    }
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.w *= Math.exp(-dt * 0.8); p.rot += p.w * dt;
+
+    // walls
+    const lim = 1 - p.r;
+    if (p.x < -lim) { p.x = -lim; if (p.vx < 0) { sfx.wall(-p.vx); p.vx *= -0.72; p.w += p.vy * 8; } }
+    if (p.x > lim) { p.x = lim; if (p.vx > 0) { sfx.wall(p.vx); p.vx *= -0.72; p.w -= p.vy * 8; } }
+    if (p.y < -lim) { p.y = -lim; if (p.vy < 0) { sfx.wall(-p.vy); p.vy *= -0.72; p.w -= p.vx * 8; } }
+    if (p.y > lim) { p.y = lim; if (p.vy > 0) { sfx.wall(p.vy); p.vy *= -0.72; p.w += p.vx * 8; } }
+
+    // pockets
+    for (const qx of [-POCKET_AT, POCKET_AT]) for (const qy of [-POCKET_AT, POCKET_AT]) {
+      if (Math.hypot(p.x - qx, p.y - qy) < POCKET_R) { pocket(p, qx, qy); break; }
+    }
+  }
+
+  // collisions
+  const live = all.filter(p => p.alive);
+  for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+    const a = live[i], b = live[j];
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = a.r + b.r;
+    if (d >= min || d < 1e-9) continue;
+    const nx = dx / d, ny = dy / d, over = min - d, tm = a.m + b.m;
+    a.x -= nx * over * b.m / tm; a.y -= ny * over * b.m / tm;
+    b.x += nx * over * a.m / tm; b.y += ny * over * a.m / tm;
+    const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+    if (rv >= 0) continue;
+    const jimp = -(1 + 0.9) * rv / (1 / a.m + 1 / b.m);
+    a.vx -= jimp * nx / a.m; a.vy -= jimp * ny / a.m;
+    b.vx += jimp * nx / b.m; b.vy += jimp * ny / b.m;
+    // tangential slip spins the discs
+    const tx = -ny, ty = nx, tv = (b.vx - a.vx) * tx + (b.vy - a.vy) * ty;
+    a.w += tv * 18 / a.m; b.w -= tv * 18 / b.m;
+    if (a.curve) a.curve *= 0.4; if (b.curve) b.curve *= 0.4;
+    sfx.clack(-rv);
+    if (-rv > 1.2) burst(a.x + nx * a.r, a.y + ny * a.r, ['#fff1c9', '#ffcc66'], 5, 0.4);
+  }
+}
+
+function pocket(p, qx, qy) {
+  p.alive = false;
+  const at = { x: px(qx), y: px(qy) };
+  if (p.kind === 'striker') {
+    turn.foul = true; score = Math.max(0, score - 10); sfx.foul();
+    floatText(at.x, at.y, 'Foul −10', '#ff6b6b'); burst(qx, qy, ['#ff3b3b', '#fff'], 18);
+    return;
+  }
+  bumpTally(p.kind);
+  const pts = p.kind === 'queen' ? 50 : p.kind === 'white' ? 20 : 10;
+  const combo = turn.pocketed; turn.pocketed++;
+  const total = pts + combo * 5;
+  score += total;
+  if (p.kind === 'queen') { sfx.queen(); toast('👑 QUEEN!'); } else sfx.pocket();
+  floatText(at.x, at.y, `+${total}${combo ? ' combo' : ''}`, p.kind === 'queen' ? '#ff6b8a' : '#ffcc00');
+  burst(qx, qy, p.kind === 'queen' ? ['#ff2d55', '#ffcc00', '#fff'] : ['#ffcc00', '#fff1c9', '#c68642'], 22);
+}
+
+function updateRoll(dt) {
+  // head tilt -> board slope. lean right = downhill right, look down = downhill toward you
+  let tx = 0, ty = 0;
+  // Whatever pitch/roll the head had when you struck carries into this turn.
+  // Ignore that offset while the head heads back toward neutral (baseline follows it in,
+  // drops to 0 once it crosses zero) and fade it out over ~0.8s if the head stays put.
+  const release = (v, b) => (b * v <= 0 ? 0 : Math.abs(v) < Math.abs(b) ? v : b) * Math.exp(-dt / 0.8);
+  turn.baseP = release(head.relP, turn.baseP || 0); turn.baseR = release(head.relR, turn.baseR || 0);
+  if (headFresh()) { tx = clamp((head.relR - turn.baseR) / 0.52, -1, 1); ty = clamp(-(head.relP - turn.baseP) / 0.52, -1, 1); }
+  if (keys.ArrowLeft || keys.KeyA) tx = -1; if (keys.ArrowRight || keys.KeyD) tx = 1;
+  if (keys.ArrowUp || keys.KeyW) ty = -1; if (keys.ArrowDown || keys.KeyS) ty = 1;
+  const dz = v => Math.abs(v) < 0.22 ? 0 : (v - Math.sign(v) * 0.22) / 0.78;
+  tilt.x += (dz(tx) - tilt.x) * Math.min(1, dt * 4);
+  tilt.y += (dz(ty) - tilt.y) * Math.min(1, dt * 4);
+
+  turn.t += dt;
+  const moving = [...pieces, striker].some(p => p && p.alive && (onTT(p)
+    ? Math.hypot(p.vx + ttOmega * p.y, p.vy - ttOmega * p.x) > 0.06
+    : Math.hypot(p.vx, p.vy) > 0.03));
+  turn.settleT = moving ? 0 : turn.settleT + dt;
+  if (turn.settleT > 0.35 || turn.t > TURN_TIMEOUT) endTurn();
+}
+function endTurn() {
+  state = 'aim'; striker = null; aim.powerT = 0; aimStep = 0; aim.f = null; setSpin(0);
+  for (const p of pieces) if (!onTT(p)) { p.vx = p.vy = 0; }
+  if (turn.foul || turn.pocketed === 0) shots--;
+  else toast(turn.pocketed > 1 ? `${turn.pocketed}× pocket! Strike again 🔥` : 'Pocketed! Strike again ✨');
+  if (!pieces.some(p => p.alive)) { score += 100 + shots * 10; toast('Board cleared! +bonus 🏆'); nextLevel(); }
+  else if (shots <= 0) endGame();
+}
+
+// ================= fx =================
+function burst(bx, by, cols, n, spd = 1) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.28, v = (60 + Math.random() * 200) * spd;
+    parts.push({ x: px(bx), y: px(by), vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0, life: 0.5 + Math.random() * 0.4, c: cols[i % cols.length] });
+  }
+}
+function floatText(x, y, s, c) { floats.push({ x, y, s, c, t: 0 }); }
+let toastT;
+function toast(s) { const el = document.getElementById('toast'); el.textContent = s; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => el.style.opacity = 0, 1600); }
+
+// ================= drawing =================
+function drawBoard() {
+  // frame
+  const fr = S * 0.035;
+  ctx.fillStyle = '#4a2611'; ctx.fillRect(0, 0, S, S);
+  const wood = ctx.createLinearGradient(0, 0, S, S); wood.addColorStop(0, '#6e3a18'); wood.addColorStop(1, '#3d1d0a');
+  ctx.fillStyle = wood; ctx.fillRect(0, 0, S, S);
+  // surface
+  const L = px(-1), R = px(1);
+  const surf = ctx.createRadialGradient(S / 2, S / 2, S * 0.05, S / 2, S / 2, S * 0.62);
+  surf.addColorStop(0, '#f7dcaa'); surf.addColorStop(1, '#d9b077');
+  ctx.fillStyle = surf; ctx.fillRect(L, L, R - L, R - L);
+  // grain lines
+  ctx.strokeStyle = 'rgba(140,90,40,.07)'; ctx.lineWidth = 1;
+  for (let i = 0; i < 40; i++) { const y = L + (R - L) * i / 40; ctx.beginPath(); ctx.moveTo(L, y); ctx.bezierCurveTo(L + S * .3, y + 4, R - S * .3, y - 4, R, y); ctx.stroke(); }
+  // baselines (all four, classic look)
+  ctx.strokeStyle = '#2b1608'; ctx.lineWidth = 1.5;
+  const b1 = BASE_Y - 0.035, b2 = BASE_Y + 0.035;
+  for (let k = 0; k < 4; k++) {
+    ctx.save(); ctx.translate(S / 2, S / 2); ctx.rotate(k * Math.PI / 2); ctx.translate(-S / 2, -S / 2);
+    ctx.beginPath(); ctx.moveTo(px(-BASE_X), px(b1)); ctx.lineTo(px(BASE_X), px(b1)); ctx.moveTo(px(-BASE_X), px(b2)); ctx.lineTo(px(BASE_X), px(b2)); ctx.stroke();
+    for (const sx of [-BASE_X, BASE_X]) { ctx.fillStyle = '#b3261e'; ctx.beginPath(); ctx.arc(px(sx), px(BASE_Y), 0.035 * K, 0, 7); ctx.fill(); ctx.stroke(); }
+    // diagonal arrows
+    ctx.beginPath(); ctx.moveTo(px(0.36), px(0.36)); ctx.lineTo(px(0.78), px(0.78)); ctx.stroke();
+    ctx.restore();
+  }
+  // pockets
+  for (const qx of [-POCKET_AT, POCKET_AT]) for (const qy of [-POCKET_AT, POCKET_AT]) {
+    const g = ctx.createRadialGradient(px(qx), px(qy), 2, px(qx), px(qy), POCKET_R * K);
+    g.addColorStop(0, '#000'); g.addColorStop(1, '#1d0f06');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px(qx), px(qy), POCKET_R * K, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#2b1608'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  // spinning turntable
+  ctx.save(); ctx.translate(S / 2, S / 2); ctx.rotate(ttAngle);
+  ctx.fillStyle = 'rgba(160,60,30,.10)'; ctx.beginPath(); ctx.arc(0, 0, TT_R * K, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#2b1608'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(0, 0, TT_R * K, 0, 7); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, 0, TT_R * K * 0.92, 0, 7); ctx.stroke();
+  ctx.strokeStyle = 'rgba(43,22,8,.45)';
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ctx.beginPath(); ctx.moveTo(Math.cos(a) * TT_R * K * 0.92, Math.sin(a) * TT_R * K * 0.92); ctx.lineTo(Math.cos(a + 0.18) * TT_R * K, Math.sin(a + 0.18) * TT_R * K); ctx.stroke(); }
+  ctx.fillStyle = '#b3261e'; for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + Math.PI / 8; ctx.beginPath(); ctx.ellipse(Math.cos(a) * 0.2 * K, Math.sin(a) * 0.2 * K, 0.06 * K, 0.018 * K, a, 0, 7); ctx.fill(); }
+  ctx.restore();
+  // inner frame edge shadow
+  ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = fr * 0.25; ctx.strokeRect(L, L, R - L, R - L);
+}
+// ---- slope visuals: shading, flowing chevrons, glowing downhill pockets ----
+let flowT = 0;
+function drawSlope(dt) {
+  const m = Math.hypot(tilt.x, tilt.y);
+  flowT += dt * (0.15 + m * 0.9);
+  if (m < 0.03) return;
+  const dx = tilt.x / m, dy = tilt.y / m, L = px(-1), R = px(1), W = R - L, cx = S / 2;
+  ctx.save(); ctx.beginPath(); ctx.rect(L, L, W, W); ctx.clip();
+  // light uphill, shadow downhill
+  const g = ctx.createLinearGradient(cx - dx * W / 2, cx - dy * W / 2, cx + dx * W / 2, cx + dy * W / 2);
+  g.addColorStop(0, `rgba(255,255,240,${0.16 * m})`); g.addColorStop(0.5, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(40,15,0,${0.32 * m})`);
+  ctx.fillStyle = g; ctx.fillRect(L, L, W, W);
+  // chevrons drifting downhill
+  const sp = 0.32 * K, ang = Math.atan2(dy, dx), off = (flowT * K) % sp, sz = 0.07 * K;
+  ctx.translate(cx, cx); ctx.rotate(ang);
+  ctx.strokeStyle = `rgba(90,40,10,${0.12 + 0.28 * m})`; ctx.lineWidth = Math.max(2, 0.018 * K); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const span = W * 0.75;
+  for (let u = -span - sp + off; u < span; u += sp) for (let v = -span, row = 0; v < span; v += sp, row++) {
+    const uu = u + (row % 2) * sp / 2;
+    ctx.beginPath(); ctx.moveTo(uu - sz * 0.6, v - sz); ctx.lineTo(uu + sz * 0.4, v); ctx.lineTo(uu - sz * 0.6, v + sz); ctx.stroke();
+  }
+  ctx.restore();
+  // pockets you're tipping toward glow
+  const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 180);
+  for (const qx of [-POCKET_AT, POCKET_AT]) for (const qy of [-POCKET_AT, POCKET_AT]) {
+    const facing = (qx * dx + qy * dy) / Math.hypot(qx, qy);
+    if (facing < 0.3) continue;
+    const a = Math.min(1, m * 1.4) * (facing - 0.3) / 0.7 * pulse;
+    ctx.strokeStyle = `rgba(255,204,0,${0.9 * a})`; ctx.lineWidth = 4; ctx.shadowColor = '#ffcc00'; ctx.shadowBlur = 18 * a;
+    ctx.beginPath(); ctx.arc(px(qx), px(qy), POCKET_R * K + 4, 0, 7); ctx.stroke(); ctx.shadowBlur = 0;
+  }
+}
+
+function drawDisc(p, ghost = false) {
+  const x = px(p.x), y = px(p.y), r = p.r * K;
+  ctx.save(); ctx.translate(x, y);
+  if (!ghost) { ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.arc(2.5, 3.5, r, 0, 7); ctx.fill(); }
+  else ctx.globalAlpha = 0.9;
+  ctx.rotate(p.rot);
+  const col = { white: ['#fffaf0', '#d8cdb8', '#b8a88c'], black: ['#3a3a3a', '#151515', '#555'], queen: ['#ff4b5c', '#a3121f', '#ffb3ba'], striker: ['#f4f7ff', '#b9c4dd', '#5470b8'] }[p.kind];
+  const g = ctx.createRadialGradient(-r * .3, -r * .3, r * .1, 0, 0, r);
+  g.addColorStop(0, col[0]); g.addColorStop(1, col[1]);
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill();
+  // grooves + a notch so rotation is visible
+  ctx.strokeStyle = col[2]; ctx.lineWidth = Math.max(1, r * 0.09);
+  ctx.beginPath(); ctx.arc(0, 0, r * 0.72, 0, 7); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, 0, r * 0.4, 0, 7); ctx.stroke();
+  if (p.kind === 'striker') {
+    for (let i = 0; i < 3; i++) { const a = i * 2.094; ctx.beginPath(); ctx.arc(0, 0, r * 0.56, a, a + 1.2); ctx.stroke(); }
+  }
+  ctx.fillStyle = col[2]; ctx.beginPath(); ctx.arc(r * 0.72, 0, r * 0.13, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(-r * .35, -r * .4, r * .32, r * .16, -0.6, 0, 7); ctx.fill();
+  ctx.restore();
+}
+function drawAim() {
+  const blocked = strikerBlocked(aim.x);
+  // predicted curved path (ignores coins)
+  const v = 1.2 + (aimStep === 3 ? aim.power : 0.55) * 4.3;   // steady preview until the power step
+  let sx = aim.x, sy = BASE_Y, vx = Math.sin(aim.ang) * v, vy = -Math.cos(aim.ang) * v, c = spin * 0.5;
+  ctx.setLineDash([6, 8]); ctx.lineWidth = 2.5; ctx.strokeStyle = blocked ? 'rgba(255,60,60,.7)' : aimStep >= 3 ? 'rgba(200,120,0,.9)' : aimStep === 2 ? 'rgba(150,40,160,.85)' : aimStep === 1 ? 'rgba(40,20,5,.7)' : 'rgba(40,20,5,.3)';
+  if (aimStep >= 2) ctx.lineWidth = 3.5;
+  ctx.beginPath(); ctx.moveTo(px(sx), px(sy));
+  const dt = 1 / 120;
+  for (let i = 0; i < 150; i++) {
+    const s2 = Math.hypot(vx, vy); if (s2 < 0.05) break;
+    vx += -vy * c * CURVE_K * dt * Math.min(1, s2); vy += vx * c * CURVE_K * dt * Math.min(1, s2); c *= Math.exp(-dt * 0.5);
+    const dec = FRICTION * dt; vx -= vx / s2 * dec; vy -= vy / s2 * dec;
+    sx += vx * dt; sy += vy * dt;
+    if (Math.abs(sx) > 1 || Math.abs(sy) > 1) break;
+    ctx.lineTo(px(sx), px(sy));
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+  const ghost = { x: aim.x, y: BASE_Y, r: STRIKER_R, kind: 'striker', rot: performance.now() / 1000 * spin * 4 };
+  drawDisc(ghost, true);
+  if (aimStep >= 1) {
+    ctx.strokeStyle = '#ffb02e'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(px(aim.x), px(BASE_Y), STRIKER_R * K + 5, 0, 7); ctx.stroke();
+    ctx.font = `${Math.round(S * 0.026)}px "Apple Color Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.fillText('🔒', px(aim.x) + STRIKER_R * K + 14, px(BASE_Y) - STRIKER_R * K);
+  } else {   // placing: arrows show it slides
+    ctx.fillStyle = 'rgba(40,20,5,.55)'; ctx.font = `900 ${Math.round(S * 0.03)}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'center';
+    ctx.fillText('◀', px(aim.x) - STRIKER_R * K - 14, px(BASE_Y) + S * 0.01); ctx.fillText('▶', px(aim.x) + STRIKER_R * K + 14, px(BASE_Y) + S * 0.01);
+  }
+  if (blocked) { ctx.strokeStyle = '#ff3b3b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(px(aim.x), px(BASE_Y), STRIKER_R * K + 4, 0, 7); ctx.stroke(); }
+  // power bar along the bottom frame
+  const bw = S * 0.5, bx = (S - bw) / 2, by = S - S * 0.028, bh = S * 0.016;
+  ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(bx, by, bw, bh);
+  const pg = ctx.createLinearGradient(bx, 0, bx + bw, 0); pg.addColorStop(0, '#3ddc84'); pg.addColorStop(0.6, '#ffcc00'); pg.addColorStop(1, '#ff3b3b');
+  ctx.globalAlpha = aimStep === 3 ? 1 : 0.25; ctx.fillStyle = pg; ctx.fillRect(bx, by, bw * (aimStep === 3 ? aim.power : 1), bh); ctx.globalAlpha = 1;
+}
+function drawFx(dt) {
+  for (const p of parts) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.92; p.vy *= 0.92; }
+  parts = parts.filter(p => p.t < p.life);
+  for (const p of parts) { ctx.globalAlpha = 1 - p.t / p.life; ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  for (const f of floats) f.t += dt;
+  floats = floats.filter(f => f.t < 1.2);
+  ctx.textAlign = 'center'; ctx.font = `900 ${Math.round(S * 0.035)}px ui-rounded, "SF Pro Rounded", Nunito, system-ui, sans-serif`;
+  for (const f of floats) {
+    const x = clamp(f.x, 60, S - 60), y = clamp(f.y, 40, S - 30) - f.t * 50;
+    ctx.globalAlpha = 1 - f.t / 1.2; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.strokeText(f.s, x, y); ctx.fillStyle = f.c; ctx.fillText(f.s, x, y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ================= loop =================
+let lastT = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+  clickBudget = 4;
+  updateHead(dt);
+  consumeNod();
+  if (!paused) {
+    if (state === 'aim') { updateAim(dt); tilt.x *= 0.85; tilt.y *= 0.85; }
+    if (state === 'roll') updateRoll(dt);
+    if (state === 'aim' || state === 'roll' || state === 'title') {
+      const N = 6; for (let i = 0; i < N; i++) step(dt / N);
+    }
+  }
+  // 3D tilt of the whole board
+  // 3D: the board visibly tips toward the downhill side (visual only, physics unchanged)
+  {
+    const tm = Math.hypot(tilt.x, tilt.y), k = tm > 1 ? 1 / tm : 1, vx = tilt.x * k, vy = tilt.y * k, vm = Math.min(1, tm);
+    tiltWrap.style.transform = `scale(${(1 - 0.15 * vm).toFixed(3)}) rotateX(${(-vy * VIS_TILT).toFixed(2)}deg) rotateY(${(vx * VIS_TILT).toFixed(2)}deg)`;
+    canvas.style.boxShadow = `${(vx * 40).toFixed(0)}px ${(40 + vy * 40).toFixed(0)}px ${(80 + vm * 40).toFixed(0)}px rgba(0,0,0,${(0.6 + 0.2 * vm).toFixed(2)})`;
+  }
+
+  ctx.clearRect(0, 0, S, S);
+  drawBoard();
+  drawSlope(dt);
+  for (const p of pieces) if (p.alive) drawDisc(p);
+  if (striker && striker.alive) drawDisc(striker);
+  if (state === 'aim' && !paused) drawAim();
+  drawFx(dt);
+
+  // hud
+  document.getElementById('score').textContent = score;
+  document.getElementById('shots').textContent = shots;
+  document.getElementById('level').textContent = level;
+  document.getElementById('slope').textContent = Math.round(Math.min(1, Math.hypot(tilt.x, tilt.y)) * VIS_TILT) + '°';
+  document.getElementById('headLabel').textContent = headFresh()
+    ? `🎧 AirPods live · yaw ${(head.relY * 57.3).toFixed(0)}° pitch ${(head.relP * 57.3).toFixed(0)}° roll ${(head.relR * 57.3).toFixed(0)}°`
+    : `🎧 ${head.status} · keyboard/mouse active`;
+  const rulesEl = document.getElementById('rules');
+  rulesEl.classList.toggle('narrow', innerWidth - S < 2 * 200);
+  document.getElementById('rulePlace').classList.toggle('on', (state === 'aim' && aimStep === 0) || state === 'title');
+  document.getElementById('ruleAim').classList.toggle('on', (state === 'aim' && aimStep === 1) || state === 'title');
+  document.getElementById('ruleCurve').classList.toggle('on', (state === 'aim' && aimStep === 2) || state === 'title');
+  document.getElementById('ruleShoot').classList.toggle('on', (state === 'aim' && aimStep === 3) || state === 'title');
+  document.getElementById('ruleRoll').classList.toggle('on', state === 'roll' || state === 'title');
+  const lv = document.getElementById('spiritLevel'), tm = Math.hypot(tilt.x, tilt.y);
+  lv.style.opacity = state === 'roll' && !paused ? 1 : 0;
+  document.getElementById('bubble').style.transform = `translate(${(-tilt.x * 17).toFixed(1)}px, ${(-tilt.y * 17).toFixed(1)}px)`;   // bubble floats uphill
+  const arr = document.getElementById('lvlArrow');
+  arr.style.opacity = tm > 0.05 ? 1 : 0.25;
+  arr.style.transform = `rotate(${(Math.atan2(tilt.y, tilt.x) * 57.3 - 90).toFixed(0)}deg)`;
+  document.getElementById('lvlTxt').textContent = tm > 0.05 ? `downhill · ${Math.round(Math.min(1, tm) * VIS_TILT)}°` : 'level · lean to tilt';
+  const nm = document.getElementById('nodMeter');
+  nm.style.opacity = headFresh() && state !== 'roll' && !paused ? 1 : 0;
+  nm.classList.toggle('hit', head.nod.flash > 0);
+  document.getElementById('nodFill').style.width = (head.nod.flash > 0 ? 100 : clamp(head.nod.d / NOD_DEPTH / 1.25, 0, 1) * 100) + '%';
+  document.getElementById('phase').textContent = paused ? 'Paused · P to resume'
+    : state === 'aim' ? (headFresh()
+        ? ['1/4 PLACE · turn your head to slide · NOD to lock 🔒', '2/4 AIM · turn your head · NOD to lock 🔒', '3/4 CURVE · tilt head sideways · NOD to lock 🔒', '4/4 POWER · NOD to strike'][aimStep]
+        : ['1/4 PLACE · ←/→ · Space/click to lock 🔒', '2/4 AIM · mouse · Space/click to lock 🔒', '3/4 CURVE · Q/E · Space/click to lock 🔒', '4/4 POWER · Space/click to strike'][aimStep])
+    : state === 'roll' ? (headFresh() ? 'LEAN to tilt the board! 🏔️' : 'WASD / arrows tilt the board 🏔️') : '';
+  requestAnimationFrame(frame);
+}
+rack();
+requestAnimationFrame(frame);
+
+document.getElementById('startBtn').onclick = startGame;
+// ---- onboarding: shown when no AirPods relay is found (e.g. playing from the hosted link) ----
+const onboard = document.getElementById('onboard');
+function showOnboard() { onboard.classList.remove('hidden'); }
+function hideOnboard() { onboard.classList.add('hidden'); }
+document.getElementById('airpodsBtn').onclick = showOnboard;
+document.getElementById('obSkip').onclick = () => { hideOnboard(); try { localStorage.setItem('carromOnboarded', '1'); } catch (e) {} };
+document.getElementById('obPlay').onclick = () => { hideOnboard(); recenter(); startGame(); };
+for (const b of document.querySelectorAll('#onboard [data-copy]')) b.onclick = async () => {
+  try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = 'Copied ✓'; setTimeout(() => b.textContent = 'Copy', 1500); } catch (e) {}
+};
+setTimeout(() => {   // first visit and no AirPods yet -> show the guide
+  let seen = false; try { seen = localStorage.getItem('carromOnboarded') === '1'; } catch (e) {}
+  if (!headFresh() && !seen && state === 'title') showOnboard();
+}, 1800);
+setInterval(() => {   // live status inside the guide
+  const ok = headFresh(), el = document.getElementById('obStatus'), play = document.getElementById('obPlay');
+  el.classList.toggle('ok', ok);
+  document.getElementById('obStatusTxt').textContent = ok ? 'AirPods connected ✅ Turn your head: you’re in control.'
+    : head.relay ? 'Helper found ✓ Now put in your AirPods (and open HeadBridge)…'
+    : 'Waiting for the helper on this Mac… (steps 2 and 3)';
+  play.disabled = !ok; play.style.opacity = ok ? 1 : .5;
+  if (ok) { try { localStorage.setItem('carromOnboarded', '1'); } catch (e) {} }
+}, 300);
+document.getElementById('musicBtn').onclick = e => { e.currentTarget.blur(); ac(); toggleMusic(); };
+document.getElementById('soundBtn').onclick = e => { e.currentTarget.blur(); toggleSpeaker(); };
+document.getElementById('recenterBtn').onclick = e => { e.currentTarget.blur(); recenter(); };
+document.getElementById('againBtn').onclick = startGame;
+</script>
+</body>
+</html>
