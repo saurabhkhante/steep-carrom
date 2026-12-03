@@ -366,7 +366,7 @@ function connectWS() {
   };
 }
 connectWS();
-const headFresh = () => performance.now() - head.last < 1000;
+const headFresh = () => head.last > 0 && performance.now() - head.last < 1000;
 function recenter() {
   head.zero = { ...head.raw };
   tilt.x = tilt.y = 0; if (typeof turn !== 'undefined') { turn.baseP = 0; turn.baseR = 0; }
